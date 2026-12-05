@@ -353,7 +353,7 @@ async function syncUser(){
       if(mr&&mr.t&&p.resetAck!==mr.t){
         const rr=remote[safeKey(user)]||Object.values(remote).find(x=>x&&x.n===user);
         const resetStale=!rr||!rr.ts||rr.ts<mr.t; /* reset sadece uzak kayıt resetten eskiyse uygulanır; yeni cihazlar eski reseti tekrar oynatamaz */
-        if(resetStale){ if(mr.mode==="err"){ p.err={}; }else{ p.exam={}; p.firstDone={}; p.err={}; p.stats={}; p.tele={}; } justReset=true; }
+        if(resetStale){ if(mr.mode==="err"){ p.err={}; }else{ p.exam={}; p.firstDone={}; p.err={}; p.stats={}; p.tele={}; p.rep={}; } justReset=true; }
         p.resetAck=mr.t; save();
       }
       if(!justReset){
@@ -361,6 +361,7 @@ async function syncUser(){
         if(r&&r.courses){ p.exam=p.exam||{}; Object.keys(r.courses).forEach(cid=>{const rs=(r.courses[cid]&&r.courses[cid].score)||0; if(rs>(p.exam[cid]||0))p.exam[cid]=rs;}); }
       if(r){ p.stats=p.stats||{t:0,s:0,last:0}; if((r.t||0)>p.stats.t)p.stats.t=r.t; if((r.lt||0)>(p.stats.lt||0))p.stats.lt=r.lt; if((r.sc||0)>p.stats.s)p.stats.s=r.sc;
         if(r.err){ p.err=p.err||{}; Object.keys(r.err).forEach(cid=>{ p.err[cid]=p.err[cid]||{}; Object.keys(r.err[cid]||{}).forEach(sk=>{ if((r.err[cid][sk]||0)>(p.err[cid][sk]||0)) p.err[cid][sk]=r.err[cid][sk]; }); }); }
+        if(r.rep){ p.rep=p.rep||{}; Object.keys(r.rep).forEach(mk=>{ p.rep[mk]=Object.assign({},r.rep[mk]||{},p.rep[mk]||{}); }); }
         if(r.tele){ p.tele=p.tele||{n:0,c:0,s:0,sl:0,ff:0,nl:0}; ["n","c","s","sl","ff","nl"].forEach(k2=>{ if((r.tele[k2]||0)>(p.tele[k2]||0)) p.tele[k2]=r.tele[k2]; }); } }
       save();
       }
@@ -389,7 +390,8 @@ function screenCourses(){
   const sBadge="Rekor: "+((p0.surv&&p0.surv.best)||0);
   const modeCards=`<div class="modecard" onclick="startDaily()"><div class="me">📅</div><div><h3>Günün 5 Sorusu</h3><p>Her gün 5 karışık soru · seri bonusu</p></div><div class="mb">${dBadge}</div></div>
   <div class="modecard" style="background:linear-gradient(135deg,#7c2d12,#b45309)" onclick="startSurvival()"><div class="me">🔥</div><div><h3>Hayatta Kalma</h3><p>Tek can · süre gittikçe kısalır</p></div><div class="mb">${sBadge}</div></div>`;
-  app.innerHTML=`<div id="wbSlot"></div>${duyuru}${modeCards}<p class="pp" style="color:var(--grey);font-size:14px;margin:0 0 14px">Bir kılavuz seç: dersleri oku, sonra teste gir.</p>${cards}
+  const duyuru2=store.seenAylik?``:`<div class="duyuru"><b>🆕 Ayın birincisi artık değişti!</b><br>🏆 <b>Aralık 2026’dan itibaren</b> ayın birincisi, o ay <b>en çok puan KAZANAN</b> kişi — herkes her ay sıfırdan yarışır.<br>🔁 <b>Tekrar puanı:</b> daha önce bitirdiğin bir kursu yeniden bitir, <b>+${REPLAY_PTS} puan</b> (her kurs için ayda 1 kez).<br><button class="btn" style="margin-top:8px" onclick="store.seenAylik=1;save();screenCourses()">Anladım 👍</button></div>`;
+  app.innerHTML=`<div id="wbSlot"></div>${duyuru2}${duyuru}${modeCards}<p class="pp" style="color:var(--grey);font-size:14px;margin:0 0 14px">Bir kılavuz seç: dersleri oku, sonra teste gir.</p>${cards}
     <button class="btn secondary" onclick="screenLeaderboard()">🏅 Sıralamayı gör</button>`;
   window.scrollTo(0,0); showWinnerBanner();
 }
@@ -791,6 +793,9 @@ function examWin(){
   if(firstDone)p.firstDone[CC.id]=true;
   const prev=p.exam[CC.id]||0, isBest=total>prev;
   if(isBest)p.exam[CC.id]=total;
+  let repB=0; /* bitmiş kursu yeniden bitirme: kurs başına ayda 1 kez tekrar puanı */
+  if(!firstDone){ const mk=trMonthKey(Date.now()); p.rep=(p.rep&&p.rep[mk])?{[mk]:p.rep[mk]}:{[mk]:{}};
+    if(!p.rep[mk][CC.id]){ p.rep[mk][CC.id]=1; p.exam["tekrar"]=(p.exam["tekrar"]||0)+REPLAY_PTS; repB=REPLAY_PTS; } }
   clearRun(); save(); pushMine();
   sndWin(); confetti();
   hud.innerHTML="";
@@ -799,7 +804,7 @@ function examWin(){
     <h2>${CC.title} tamamlandı</h2>
     <div class="rs">${total} puan</div>
     <p>Sorular ${ex.score}p · kalan can ${ex.lives}×${LIFE_BONUS}=${lifeB}p · bitirme +${FINISH_BONUS}p${firstDone?' · <b>ilk bitirme +'+FIRST_BONUS+'</b>':''}${firsat?' · <b>🔥 Fırsat kursu ×1,5</b>':''}<br>
-    ${isBest?'🎉 En iyi skorun! Sıralamaya işlendi.':('En iyin: '+prev+' puan (bu tur daha düşük).')}${firstDone?' 🥇 İlk bitirme bonusu senin!':''}</p>
+    ${isBest?'🎉 En iyi skorun! Sıralamaya işlendi.':('En iyin: '+prev+' puan (bu tur daha düşük).')}${firstDone?' 🥇 İlk bitirme bonusu senin!':''}${repB?('<br>🔁 <b>Tekrar puanı +'+repB+'</b> (bu kurs için bu ay alındı)'):(firstDone?'':'<br>🔁 Bu kursun tekrar puanını bu ay zaten aldın.')}</p>
     <button class="btn green" onclick="startExam(false)">Tekrar oyna (skorunu geç)</button>
     <button class="btn secondary" onclick="screenLeaderboard()">🏅 Sıralama</button>
     <button class="btn secondary" onclick="screenMap()">Kılavuza dön</button></div>`;
@@ -858,11 +863,11 @@ function mySummary(name){
   const p=store.profiles[name]||{}; const exam=p.exam||{};
   const courses={}; let total=0, comp=0;
   COURSES.forEach(c=>{ const s=exam[c.id]; if(s!=null){courses[c.id]={score:s}; total+=s; comp++;} });
-  ["gunluk","seri","surpriz"].forEach(k=>{ if(exam[k]){ courses[k]={score:exam[k]}; total+=exam[k]; } });
-  const st=(p.stats||{}); return {n:name,ts:Date.now(),total,done:comp,courses,t:st.t||0,lt:st.lt||0,sc:st.s||0,last:st.last||0,err:p.err||{},tele:p.tele||null};
+  ["gunluk","seri","surpriz","tekrar"].forEach(k=>{ if(exam[k]){ courses[k]={score:exam[k]}; total+=exam[k]; } });
+  const st=(p.stats||{}); return {n:name,ts:Date.now(),total,done:comp,courses,t:st.t||0,lt:st.lt||0,sc:st.s||0,last:st.last||0,err:p.err||{},tele:p.tele||null,rep:p.rep||null};
 }
 /* ---- Ay sonu (TR saatiyle gece yarısı) anlık görüntü ---- */
-const TR_OFF=3*3600e3, SNAP_FROM="2026-10";
+const TR_OFF=3*3600e3, SNAP_FROM="2026-10", GAIN_FROM="2026-12", REPLAY_PTS=20;
 function trMonthKey(ts){const d=new Date(ts+TR_OFF);return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");}
 function trMonthStart(ts){const d=new Date(ts+TR_OFF);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)-TR_OFF;}
 function trMonthEnd(key){const [y,m]=key.split("-").map(Number);return Date.UTC(y,m,1)-TR_OFF;}
@@ -871,7 +876,7 @@ const __snapChecked={};
 /* Sistem kaydı başlamadan önceki aylar — yönetici tarafından elle girildi */
 const PAST_WINNERS={"2026-08":"Merve","2026-09":"Gamze Nurr"};
 function prevMonthKey(){return trMonthKey(trMonthStart(Date.now())-1);}
-function winnerFor(key,remote){if(PAST_WINNERS[key])return PAST_WINNERS[key];if(key<SNAP_FROM)return null;const r=monthEndRows(remote,key);return r[0]?r[0].n:null;}
+function winnerFor(key,remote){if(PAST_WINNERS[key])return PAST_WINNERS[key];if(key<SNAP_FROM)return null;if(key>=GAIN_FROM){const g=monthGainRows(remote,key);return (g[0]&&g[0].gain>0)?g[0].n:null;}const r=monthEndRows(remote,key);return r[0]?r[0].n:null;}
 async function showWinnerBanner(){
   const day=new Date(Date.now()+TR_OFF).getUTCDate(); if(day>7)return;
   const key=prevMonthKey(); let name=PAST_WINNERS[key]||null;
@@ -921,6 +926,27 @@ function monthEndRows(remote,key){
   });
   return out.sort((a,b)=>(b.total-a.total)||(b.done-a.done)||a.n.localeCompare(b.n));
 }
+/* Ay içinde KAZANILAN puan: ay sonu toplamı − önceki ay sonu toplamı (GAIN_FROM ayından itibaren birincilik ölçütü) */
+function monthKeyPrev(key){let [y,m]=key.split("-").map(Number);m--;if(m<1){m=12;y--;}return y+"-"+String(m).padStart(2,"0");}
+function monthGainRows(remote,key){
+  if(!remote||typeof remote!=="object")return [];
+  const end=trMonthEnd(key), start=trMonthEnd(monthKeyPrev(key)), snaps=remote.__snaps||{}, resets=remote.__resets||{}, out=[];
+  const names=new Set();
+  Object.keys(remote).forEach(k=>{if(!k.startsWith("__")&&remote[k]&&remote[k].n)names.add(k);});
+  Object.keys(snaps).forEach(k=>names.add(k));
+  names.forEach(k=>{
+    const cands=[];
+    if(remote[k]&&remote[k].n)cands.push(remote[k]);
+    Object.values(snaps[k]||{}).forEach(v=>{if(v&&v.n)cands.push(v);});
+    const rt=(resets[k]&&resets[k].t)||0;
+    const at=lim=>cands.filter(c=>(c.ts||0)<lim&&!(rt&&rt<lim&&(c.ts||0)<rt)).sort((a,b)=>(b.ts||0)-(a.ts||0))[0];
+    const e=at(end); if(!e||!(e.total>0))return;
+    const s=at(start);
+    const base=s?(s.total||0):0; /* ay içinde sıfırlanan (kopya) eski tabanını korur: sıfırlama o ay kazanç getirmez */
+    out.push({n:e.n,total:e.total,done:e.done,gain:Math.max(0,e.total-base)});
+  });
+  return out.sort((a,b)=>(b.gain-a.gain)||(b.total-a.total)||a.n.localeCompare(b.n));
+}
 function closedMonths(){
   const res=[], cur=trMonthKey(Date.now()); let k=SNAP_FROM;
   while(k<cur){res.unshift(k);let [y,m]=k.split("-").map(Number);m++;if(m>12){m=1;y++;}k=y+"-"+String(m).padStart(2,"0");}
@@ -940,14 +966,14 @@ async function screenMonthly(sel){
   const key=sel&&months.includes(sel)?sel:months[0];
   app.innerHTML=`<div class="lbhead"><div class="big">📅</div><h2>Ay Sonu Sıralaması</h2><p>Yükleniyor…</p></div>`;
   const remote=await fetchRemote(), medals=["🥇","🥈","🥉"];
-  const manual=key<SNAP_FROM, rows=manual?[]:monthEndRows(remote,key), winner=winnerFor(key,remote);
+  const manual=key<SNAP_FROM, byGain=key>=GAIN_FROM, rows=manual?[]:(byGain?monthGainRows(remote,key):monthEndRows(remote,key)), winner=winnerFor(key,remote);
   const tabs=months.map(m=>`<button class="mini" style="${m===key?'background:var(--teal);color:#fff':''}" onclick="screenMonthly('${m}')">${monthLabel(m)}</button>`).join(" ");
   const list=manual?`<div class="draft">Bu ay sistemde ay sonu kaydı başlamadan önceydi; birinci yönetici kaydına göre yazıldı. Ayrıntılı sıralama yok.</div>`:
     (rows.length?rows.map((r,i)=>`<div class="lbrow ${r.n===user?'me':''}"><div class="rk">${i<3?medals[i]:(i+1)}</div><div class="av">${initials(r.n)}</div>
-      <div class="nm">${r.n}<small>${r.done} kılavuz tamamlandı</small></div><div class="sc">${r.total}<small>puan</small></div></div>`).join(""):`<div class="draft">Bu ay için kayıt yok.</div>`);
+      <div class="nm">${r.n}<small>${byGain?('toplam '+r.total+'p · '):''}${r.done} kılavuz tamamlandı</small></div><div class="sc">${byGain?('+'+r.gain):r.total}<small>${byGain?'bu ay':'puan'}</small></div></div>`).join(""):`<div class="draft">Bu ay için kayıt yok.</div>`);
   const champs=months.map(m=>[m,winnerFor(m,remote)]).filter(x=>x[1]).map(([m,n])=>`<div class="lbrow" style="cursor:pointer" onclick="screenMonthly('${m}')"><div class="rk">🏆</div><div class="av">${initials(n)}</div><div class="nm">${n}<small>${monthLabel(m)}</small></div></div>`).join("");
   app.innerHTML=`<div class="lbhead"><div class="big">📅</div><h2>${monthLabel(key)} — Ay Sonu</h2>
-      <p>${winner?'🏆 Ayın birincisi: <b>'+winner+'</b> — ödül seçimi: 🏖️ İdari izin · 💰 Prim · 🍽️ Müfredat’ta yemek<br>':''}${manual?'Yönetici kaydı.':'Ay bitimi gece yarısındaki (TR saati) kesin puanlar.'}</p></div>
+      <p>${winner?'🏆 Ayın birincisi: <b>'+winner+'</b> — ödül seçimi: 🏖️ İdari izin · 💰 Prim · 🍽️ Müfredat’ta yemek<br>':''}${manual?'Yönetici kaydı.':(byGain?'Sıralama o ay içinde KAZANILAN puana göre (ay sonu gece yarısı, TR saati).':'Ay bitimi gece yarısındaki (TR saati) kesin puanlar.')}</p></div>
     <div style="margin:8px 0">${tabs}</div>${list}
     ${champs?`<h3 style="margin:18px 0 8px">🏅 Ayın Birincileri</h3>${champs}`:''}
     <button class="btn secondary" onclick="screenLeaderboard()">‹ Canlı sıralamaya dön</button>`;
@@ -970,17 +996,19 @@ async function screenLeaderboard(){
   hud.innerHTML=`<button class="back" onclick="${user?'screenCourses()':'screenProfiles()'}">‹ Geri</button>`;
   app.innerHTML=`<div class="lbhead"><div class="big">🏆</div><h2>Sıralama</h2><p>Yükleniyor…</p></div>`;
   const remote=await fetchRemote();
-  const rows=mergedResults(remote), live=!!backendURL(), medals=["🥇","🥈","🥉"];
+  const live=!!backendURL(), medals=["🥇","🥈","🥉"], curKey=trMonthKey(Date.now());
+  const gainMode=!!(remote&&typeof remote==="object");
+  const rows=gainMode?monthGainRows(remote,curKey):mergedResults(remote);
   const list=rows.length?rows.map((r,i)=>{
     const me=r.n===user;
     return `<div class="lbrow ${me?'me':''}">
-      <div class="rk">${i<3?medals[i]:(i+1)}</div>
+      <div class="rk">${i<3&&(!gainMode||r.gain>0)?medals[i]:(i+1)}</div>
       <div class="av">${initials(r.n)}</div>
-      <div class="nm">${r.n}${me?' <small>(sen)</small>':''}<small>${r.done} kılavuz tamamlandı</small></div>
-      <div class="sc">${r.total}<small>puan</small></div></div>`;}).join(""):
+      <div class="nm">${r.n}${me?' <small>(sen)</small>':''}<small>${gainMode?('toplam '+r.total+'p · '):''}${r.done} kılavuz tamamlandı</small></div>
+      <div class="sc">${gainMode?('+'+r.gain):r.total}<small>${gainMode?'bu ay':'puan'}</small></div></div>`;}).join(""):
     `<div class="draft">Henüz sonuç yok. İlk testi tamamlayan sıralamaya girer!</div>`;
-  app.innerHTML=`<div class="lbhead"><div class="big">🏆</div><h2>Sıralama</h2>
-      <p>En yüksek puan başta. Ayın birincisi ödülünü seçer: 🏖️ İdari izin · 💰 Prim · 🍽️ Müfredat’ta yemek</p></div>
+  app.innerHTML=`<div class="lbhead"><div class="big">🏆</div><h2>${gainMode?monthLabel(curKey)+' Sıralaması':'Sıralama'}</h2>
+      <p>${gainMode?'Bu ay en çok puan KAZANAN başta — herkes her ay sıfırdan yarışır.':'En yüksek puan başta.'} Ayın birincisi ödülünü seçer: 🏖️ İdari izin · 💰 Prim · 🍽️ Müfredat’ta yemek</p></div>
     <div class="conn ${live?'on':'off'}">${live?'🟢 Canlı bağlantı açık — herkesin puanı burada.':'⚪ Canlı bağlantı yok — sadece bu cihaz.'}</div>
     ${list}
     <button class="btn secondary" onclick="screenLeaderboard()">↻ Yenile</button>
@@ -1059,7 +1087,7 @@ async function mgrReset(enc){
   const url=backendURL();
   await snapBeforeWrite(name);
   try{ if(url){ await fetch(url+"/scores/__resets/"+safeKey(name)+".json",{method:"PUT",body:JSON.stringify({t:Date.now()})}); await fetch(url+"/scores/"+safeKey(name)+".json",{method:"DELETE"}); } }catch(e){}
-  if(store.profiles[name]){ store.profiles[name].exam={}; store.profiles[name].firstDone={}; store.profiles[name].err={}; store.profiles[name].stats={}; store.profiles[name].tele={}; save(); }
+  if(store.profiles[name]){ store.profiles[name].exam={}; store.profiles[name].firstDone={}; store.profiles[name].err={}; store.profiles[name].stats={}; store.profiles[name].tele={}; store.profiles[name].rep={}; save(); }
   screenManager("Puanlar sıfırlandı: "+name);
 }
 async function mgrDelete(enc){
