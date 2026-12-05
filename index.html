@@ -353,7 +353,7 @@ async function syncUser(){
       if(mr&&mr.t&&p.resetAck!==mr.t){
         const rr=remote[safeKey(user)]||Object.values(remote).find(x=>x&&x.n===user);
         const resetStale=!rr||!rr.ts||rr.ts<mr.t; /* reset sadece uzak kayıt resetten eskiyse uygulanır; yeni cihazlar eski reseti tekrar oynatamaz */
-        if(resetStale){ if(mr.mode==="err"){ p.err={}; }else{ p.exam={}; p.firstDone={}; p.err={}; p.stats={}; p.tele={}; p.rep={}; } justReset=true; }
+        if(resetStale){ if(mr.mode==="err"){ p.err={}; }else{ p.exam={}; p.firstDone={}; p.err={}; p.stats={}; p.tele={}; p.rep={}; p.bd=[]; p.duel={w:0,l:0,d:0}; } justReset=true; }
         p.resetAck=mr.t; save();
       }
       if(!justReset){
@@ -361,6 +361,8 @@ async function syncUser(){
         if(r&&r.courses){ p.exam=p.exam||{}; Object.keys(r.courses).forEach(cid=>{const rs=(r.courses[cid]&&r.courses[cid].score)||0; if(rs>(p.exam[cid]||0))p.exam[cid]=rs;}); }
       if(r){ p.stats=p.stats||{t:0,s:0,last:0}; if((r.t||0)>p.stats.t)p.stats.t=r.t; if((r.lt||0)>(p.stats.lt||0))p.stats.lt=r.lt; if((r.sc||0)>p.stats.s)p.stats.s=r.sc;
         if(r.err){ p.err=p.err||{}; Object.keys(r.err).forEach(cid=>{ p.err[cid]=p.err[cid]||{}; Object.keys(r.err[cid]||{}).forEach(sk=>{ if((r.err[cid][sk]||0)>(p.err[cid][sk]||0)) p.err[cid][sk]=r.err[cid][sk]; }); }); }
+        if(r.bd&&r.bd.length){ const hv=new Set((p.bd||[]).concat(r.bd)); p.bd=BADGES.filter(b=>hv.has(b.id)).map(b=>b.id); }
+        if(r.dl){ p.duel=p.duel||{w:0,l:0,d:0}; ["w","l","d"].forEach(k2=>{ if((r.dl[k2]||0)>(p.duel[k2]||0)) p.duel[k2]=r.dl[k2]; }); }
         if(r.rep){ p.rep=p.rep||{}; Object.keys(r.rep).forEach(mk=>{ p.rep[mk]=Object.assign({},r.rep[mk]||{},p.rep[mk]||{}); }); }
         if(r.tele){ p.tele=p.tele||{n:0,c:0,s:0,sl:0,ff:0,nl:0}; ["n","c","s","sl","ff","nl"].forEach(k2=>{ if((r.tele[k2]||0)>(p.tele[k2]||0)) p.tele[k2]=r.tele[k2]; }); } }
       save();
@@ -374,7 +376,7 @@ async function syncUser(){
 function screenCourses(){
   CC=null;
   setHead("Kurslar",user);
-  hud.innerHTML=`<span>🏅 ${totalScore(user)}p</span><button class="who" onclick="screenProfiles()">${initials(user)} ▾</button>`;
+  hud.innerHTML=`<span id="hudPts">🏅 ${totalScore(user)}p</span><button class="who" onclick="screenProfiles()">${initials(user)} ▾</button>`;
   const cards=COURSES.filter(c=>!c.retired).map(c=>{
     const bs=bestScore(user,c.id);
     const badge=c.ready?`<span class="badge ready">Hazır</span>`:`<span class="badge draft">Taslak</span>`;
@@ -388,12 +390,16 @@ function screenCourses(){
   const duyuru=store.seenSurpriz?``:`<div class="duyuru"><b>🎉 YENİ: Sürpriz Puanlar!</b><br>💎 <b>Ders Elması:</b> her gün 3 derste gizli elmas — dersi okurken bul, +15 puan!<br>🔥 <b>Günün Fırsat Kursu:</b> kartında 🔥 olan kursu bugün bitir, puanın ×1,5!<br>⭐ <b>Altın Soru:</b> her testte bir soru altındır — doğru bilene +20.<br><button class="btn" style="margin-top:8px" onclick="store.seenSurpriz=1;save();screenCourses()">Anladım 👍</button></div>`;
   const p0=prof()||{}; const dBadge=dailyDoneToday()?"✓ Bugün tamam · 🔥 "+((p0.daily&&p0.daily.streak)||1):"🎯 Oyna";
   const sBadge="Rekor: "+((p0.surv&&p0.surv.best)||0);
+  const dlBadge="🏆 "+((p0.duel&&p0.duel.w)||0)+" galibiyet";
+  const freshB=badgeCheck(), nBd=(prof().bd||[]).length;
+  const duyuru3=store.seenDuel?``:`<div class="duyuru" style="background:linear-gradient(135deg,#7f1d1d,#b45309)"><b>🆕 Düello ve Rozetler geldi!</b><br>⚔️ <b>Düello:</b> bir arkadaşına meydan oku, ikiniz de aynı ${DUEL_Q} soruyu çözün. Kazanan <b>+${DUEL_WIN}</b>, berabere +${DUEL_DRAW}, kaybeden +${DUEL_LOSS} puan. ${DUEL_TTL/86400e3} gün içinde cevap vermeyen hükmen kaybeder!<br>🎖️ <b>Rozetler:</b> kılavuz gruplarını bitir, seri yap, düello kazan — rozetlerin sıralamada adının yanında görünür.<br><button class="btn" style="margin-top:8px" onclick="store.seenDuel=1;save();screenCourses()">Anladım 👍</button></div>`;
   const modeCards=`<div class="modecard" onclick="startDaily()"><div class="me">📅</div><div><h3>Günün 5 Sorusu</h3><p>Her gün 5 karışık soru · seri bonusu</p></div><div class="mb">${dBadge}</div></div>
+  <div class="modecard" style="background:linear-gradient(135deg,#7f1d1d,#dc2626)" onclick="screenDuel()"><div class="me">⚔️</div><div><h3>Düello</h3><p>Arkadaşına meydan oku · aynı ${DUEL_Q} soru</p></div><div class="mb">${dlBadge}</div></div>
   <div class="modecard" style="background:linear-gradient(135deg,#7c2d12,#b45309)" onclick="startSurvival()"><div class="me">🔥</div><div><h3>Hayatta Kalma</h3><p>Tek can · süre gittikçe kısalır</p></div><div class="mb">${sBadge}</div></div>`;
   const duyuru2=store.seenAylik?``:`<div class="duyuru"><b>🆕 Ayın birincisi artık değişti!</b><br>🏆 <b>Aralık 2026’dan itibaren</b> ayın birincisi, o ay <b>en çok puan KAZANAN</b> kişi — herkes her ay sıfırdan yarışır.<br>🔁 <b>Tekrar puanı:</b> daha önce bitirdiğin bir kursu yeniden bitir, <b>+${REPLAY_PTS} puan</b> (her kurs için ayda 1 kez).<br><button class="btn" style="margin-top:8px" onclick="store.seenAylik=1;save();screenCourses()">Anladım 👍</button></div>`;
-  app.innerHTML=`<div id="wbSlot"></div>${duyuru2}${duyuru}${modeCards}<p class="pp" style="color:var(--grey);font-size:14px;margin:0 0 14px">Bir kılavuz seç: dersleri oku, sonra teste gir.</p>${cards}
+  app.innerHTML=`<div id="wbSlot"></div><div id="duelSlot"></div><div id="bdSlot"></div>${duyuru3}${duyuru2}${duyuru}${modeCards}<button class="btn secondary" style="margin:0 0 12px" onclick="screenBadges()">🎖️ Rozetlerim (${nBd}/${BADGES.length})</button><p class="pp" style="color:var(--grey);font-size:14px;margin:0 0 14px">Bir kılavuz seç: dersleri oku, sonra teste gir.</p>${cards}
     <button class="btn secondary" onclick="screenLeaderboard()">🏅 Sıralamayı gör</button>`;
-  window.scrollTo(0,0); showWinnerBanner();
+  window.scrollTo(0,0); showWinnerBanner(); if(freshB.length)badgeToast(freshB); duelBanner();
 }
 function openCourse(id){CC=COURSES.find(c=>c.id===id);screenMap();}
 
@@ -522,7 +528,7 @@ function dailyWin(){
   const p=prof(); p.exam=p.exam||{}; p.daily=p.daily||{};
   const y=new Date(Date.now()-86400000); const yStr=y.getFullYear()+"-"+String(y.getMonth()+1).padStart(2,"0")+"-"+String(y.getDate()).padStart(2,"0");
   p.daily.streak=(p.daily.last===yStr)?(p.daily.streak||0)+1:1;
-  p.daily.last=todayStr();
+  p.daily.last=todayStr(); p.daily.max=Math.max(p.daily.max||0,p.daily.streak);
   const sb=Math.min(p.daily.streak,10)*5;
   const g=Math.round(ex.score/2)+sb;
   p.exam["gunluk"]=(p.exam["gunluk"]||0)+g;
@@ -575,7 +581,7 @@ function startExam(resume){
   sectionIntro();
 }
 function secDots(){ return `<div class="secdots">`+ex.secs.map((s,idx)=> idx<ex.si?'🟢':(idx===ex.si?'🔵':'⚪')).join("")+`</div>`; }
-function hudPlay(){hud.innerHTML=`<button class="back" onclick="screenMap()">‹ Çık</button><span class="hlives">${heartStr(ex.lives)}</span><span class="hscore">${ex.score}p</span>`;}
+function hudPlay(){hud.innerHTML=`<button class="back" onclick="${ex.mode==="duel"?"screenDuel()":"screenMap()"}">‹ Çık</button><span class="hlives">${ex.mode==="duel"?"⚔️":heartStr(ex.lives)}</span><span class="hscore">${ex.score}p</span>`;}
 function updHud(){hudPlay();}
 function sectionIntro(){
   const sec=ex.secs[ex.si];
@@ -588,7 +594,7 @@ function sectionIntro(){
     <div class="si-emoji">${sec.emoji}</div>
     <h2 style="text-align:center;color:var(--blue);margin:0 0 6px">${sec.title}</h2>
     ${fig?`<figure class="lfig"><img src="${fig.s}" alt="${fig.c}" loading="lazy"><figcaption>${fig.c}</figcaption></figure>`:''}
-    <p style="color:var(--grey);font-size:13px;margin:8px 0 2px">${sec.pool.length} soru · ${heartStr(ex.lives)}</p>
+    <p style="color:var(--grey);font-size:13px;margin:8px 0 2px">${sec.pool.length} soru · ${ex.mode==="duel"?"can yok, hız ve doğruluk kazandırır · yarıda bırakırsan 0 sayılır":heartStr(ex.lives)}</p>
     <button class="btn green" onclick="examRender()">▶️ Bölüme başla</button></div>`;
   window.scrollTo(0,0);
 }
@@ -753,6 +759,7 @@ function recErr(){
 }
 function loseLife(msg){
   if(ex.mode==="surv"){ ex.score=Math.max(0,ex.score-WRONG_PENALTY); return survEnd(); }
+  if(ex.mode==="duel")ex.lives++; /* düelloda can yok */
   ex.streak=0; ex.lives--; ex.score=Math.max(0,ex.score-WRONG_PENALTY);
   const exl=document.getElementById("exp"); exl.className="explain no show"; exl.innerHTML=msg;
   updHud();
@@ -784,6 +791,7 @@ function nextSection(){ ex.si++; ex.i=0; ex.streak=0; sectionIntro(); }
 function examWin(){
   if(ex.mode==="daily")return dailyWin();
   if(ex.mode==="surv")return survEnd();
+  if(ex.mode==="duel")return duelEnd();
   clearInterval(ex.timer);
   const p=prof(); p.exam=p.exam||{}; p.firstDone=p.firstDone||{};
   const firstDone=!p.firstDone[CC.id];
@@ -863,8 +871,8 @@ function mySummary(name){
   const p=store.profiles[name]||{}; const exam=p.exam||{};
   const courses={}; let total=0, comp=0;
   COURSES.forEach(c=>{ const s=exam[c.id]; if(s!=null){courses[c.id]={score:s}; total+=s; comp++;} });
-  ["gunluk","seri","surpriz","tekrar"].forEach(k=>{ if(exam[k]){ courses[k]={score:exam[k]}; total+=exam[k]; } });
-  const st=(p.stats||{}); return {n:name,ts:Date.now(),total,done:comp,courses,t:st.t||0,lt:st.lt||0,sc:st.s||0,last:st.last||0,err:p.err||{},tele:p.tele||null,rep:p.rep||null};
+  ["gunluk","seri","surpriz","tekrar","duello"].forEach(k=>{ if(exam[k]){ courses[k]={score:exam[k]}; total+=exam[k]; } });
+  const st=(p.stats||{}); return {n:name,ts:Date.now(),total,done:comp,courses,t:st.t||0,lt:st.lt||0,sc:st.s||0,last:st.last||0,err:p.err||{},tele:p.tele||null,rep:p.rep||null,bd:p.bd||null,dl:p.duel||null};
 }
 /* ---- Ay sonu (TR saatiyle gece yarısı) anlık görüntü ---- */
 const TR_OFF=3*3600e3, SNAP_FROM="2026-10", GAIN_FROM="2026-12", REPLAY_PTS=20;
@@ -943,7 +951,7 @@ function monthGainRows(remote,key){
     const e=at(end); if(!e||!(e.total>0))return;
     const s=at(start);
     const base=s?(s.total||0):0; /* ay içinde sıfırlanan (kopya) eski tabanını korur: sıfırlama o ay kazanç getirmez */
-    out.push({n:e.n,total:e.total,done:e.done,gain:Math.max(0,e.total-base)});
+    out.push({n:e.n,total:e.total,done:e.done,gain:Math.max(0,e.total-base),bd:e.bd});
   });
   return out.sort((a,b)=>(b.gain-a.gain)||(b.total-a.total)||a.n.localeCompare(b.n));
 }
@@ -1004,7 +1012,7 @@ async function screenLeaderboard(){
     return `<div class="lbrow ${me?'me':''}">
       <div class="rk">${i<3&&(!gainMode||r.gain>0)?medals[i]:(i+1)}</div>
       <div class="av">${initials(r.n)}</div>
-      <div class="nm">${r.n}${me?' <small>(sen)</small>':''}<small>${gainMode?('toplam '+r.total+'p · '):''}${r.done} kılavuz tamamlandı</small></div>
+      <div class="nm">${r.n} <span style="font-size:13px">${badgeEmojis(r.bd,6)}</span>${me?' <small>(sen)</small>':''}<small>${gainMode?('toplam '+r.total+'p · '):''}${r.done} kılavuz tamamlandı</small></div>
       <div class="sc">${gainMode?('+'+r.gain):r.total}<small>${gainMode?'bu ay':'puan'}</small></div></div>`;}).join(""):
     `<div class="draft">Henüz sonuç yok. İlk testi tamamlayan sıralamaya girer!</div>`;
   app.innerHTML=`<div class="lbhead"><div class="big">🏆</div><h2>${gainMode?monthLabel(curKey)+' Sıralaması':'Sıralama'}</h2>
@@ -1087,7 +1095,7 @@ async function mgrReset(enc){
   const url=backendURL();
   await snapBeforeWrite(name);
   try{ if(url){ await fetch(url+"/scores/__resets/"+safeKey(name)+".json",{method:"PUT",body:JSON.stringify({t:Date.now()})}); await fetch(url+"/scores/"+safeKey(name)+".json",{method:"DELETE"}); } }catch(e){}
-  if(store.profiles[name]){ store.profiles[name].exam={}; store.profiles[name].firstDone={}; store.profiles[name].err={}; store.profiles[name].stats={}; store.profiles[name].tele={}; store.profiles[name].rep={}; save(); }
+  if(store.profiles[name]){ store.profiles[name].exam={}; store.profiles[name].firstDone={}; store.profiles[name].err={}; store.profiles[name].stats={}; store.profiles[name].tele={}; store.profiles[name].rep={}; store.profiles[name].bd=[]; store.profiles[name].duel={w:0,l:0,d:0}; save(); }
   screenManager("Puanlar sıfırlandı: "+name);
 }
 async function mgrDelete(enc){
@@ -1118,6 +1126,176 @@ function copyCSV(){
   let csv="Personel"+S+"Puan"+S+"Kilavuz Sayisi"+S+"Sure(dk)"+S+"Ders(dk)"+S+"Giris Sayisi"+S+"Son Oynama"+COURSES.map(c=>S+clean(c.title)+" Puan").join("")+"\n";
   rows.forEach(r=>{csv+=[clean(r.n),r.total,r.done,Math.round((r.t||0)/60),Math.round((r.lt||0)/60),r.sc||0,(r.last?new Date(r.last).toLocaleDateString("tr-TR"):"")].join(S);COURSES.forEach(c=>{const cc=r.courses&&r.courses[c.id];csv+=S+(cc?cc.score:"");});csv+="\n";});
   copyText(csv,"Tablo panoya kopyalandı. Excel'de bir hücreye tıklayıp yapıştır — sütunlara otomatik dağılır.");
+}
+
+/* =================== ROZETLER =================== */
+const BADGES=[
+  {id:"k5",e:"🌱",t:"İlk Adımlar",d:"5 kılavuz bitir",f:x=>x.done>=5},
+  {id:"k10",e:"🥉",t:"Bronz Kılavuzcu",d:"10 kılavuz bitir",f:x=>x.done>=10},
+  {id:"k20",e:"🥈",t:"Gümüş Kılavuzcu",d:"20 kılavuz bitir",f:x=>x.done>=20},
+  {id:"k30",e:"🥇",t:"Altın Kılavuzcu",d:"30 kılavuz bitir",f:x=>x.done>=30},
+  {id:"kall",e:"👑",t:"Ridens Ustası",d:"Tüm kılavuzları bitir",f:x=>x.all>0&&x.done>=x.all},
+  {id:"ster",e:"🧼",t:"Sterilizasyon Ustası",d:"LINA, Assistina, Dürr VS 600 ve Quattro kılavuzlarını bitir",g:["lina","assistina","vs600","quattro"]},
+  {id:"impl",e:"🔩",t:"İmplant Setleri Ustası",d:"6 implant seti kılavuzunu bitir",g:["nobel","nliteset","nparallel","primetaper","astratech","dentium"]},
+  {id:"gor",e:"📸",t:"Görüntüleme Ustası",d:"Orthophos, Sidexis, DX-3000, VistaScan, DBSWIN ve RINN kılavuzlarını bitir",g:["orthophos","sidexis","dx3000","vistascan","dbswin","rinn"]},
+  {id:"dij",e:"🖥️",t:"Dijital Ustası",d:"Primescan, Primemill, CAD/CAM, SpeedFire, SprintRay, Wash/Dry ve NanoCure kılavuzlarını bitir",g:["primescanac","primemill","cadcam","speedfire","sprintray","prowash","nanocure"]},
+  {id:"unit",e:"🪑",t:"Ünit Ustası",d:"Intego ve C8+ kılavuzlarını bitir",g:["intego","c8"]},
+  {id:"cer",e:"🔬",t:"Cerrahi Destek Ustası",d:"X-Guide, VarioSurg, Diyot Lazer ve Mikroskop kılavuzlarını bitir",g:["xguide","variosurg","diyot","zeiss"]},
+  {id:"s7",e:"🔥",t:"7 Gün Seri",d:"Günün 5 Sorusu’nu 7 gün üst üste çöz",f:x=>x.streak>=7},
+  {id:"s14",e:"⚡",t:"14 Gün Seri",d:"Günün 5 Sorusu’nu 14 gün üst üste çöz",f:x=>x.streak>=14},
+  {id:"s30",e:"☄️",t:"30 Gün Seri",d:"Günün 5 Sorusu’nu 30 gün üst üste çöz",f:x=>x.streak>=30},
+  {id:"hk20",e:"💪",t:"Dayanıklı",d:"Hayatta Kalma’da 20 soru dayan",f:x=>x.surv>=20},
+  {id:"hk40",e:"🦾",t:"Yıkılmaz",d:"Hayatta Kalma’da 40 soru dayan",f:x=>x.surv>=40},
+  {id:"d1",e:"⚔️",t:"İlk Kan",d:"İlk düellonu kazan",f:x=>x.dw>=1},
+  {id:"d5",e:"🛡️",t:"Düellocu",d:"5 düello kazan",f:x=>x.dw>=5},
+  {id:"d20",e:"🏰",t:"Düello Şampiyonu",d:"20 düello kazan",f:x=>x.dw>=20},
+  {id:"t5",e:"🔁",t:"Tazeleyici",d:"5 kez tekrar puanı al",f:x=>x.rep>=5}
+];
+function badgeCtx(p){
+  const exam=p.exam||{}, act=COURSES.filter(c=>!c.retired).map(c=>c.id);
+  return {exam,done:act.filter(id=>exam[id]!=null).length,all:act.length,
+    streak:Math.max((p.daily&&p.daily.streak)||0,(p.daily&&p.daily.max)||0),
+    surv:Math.max((p.surv&&p.surv.best)||0,Math.round((exam.seri||0)/4)),
+    dw:(p.duel&&p.duel.w)||0, rep:Math.round((exam.tekrar||0)/REPLAY_PTS)};
+}
+/* Kazanılmış rozetler kalıcıdır (p.bd); yeni kazanılanları döndürür */
+function badgeCheck(){
+  const p=prof(), x=badgeCtx(p), have=new Set(p.bd||[]), fresh=[];
+  BADGES.forEach(b=>{ if(have.has(b.id))return; const ok=b.g?b.g.every(id=>x.exam[id]!=null):b.f(x); if(ok){have.add(b.id);fresh.push(b);} });
+  if(fresh.length){ p.bd=BADGES.filter(b=>have.has(b.id)).map(b=>b.id); save(); pushMine(); }
+  return fresh;
+}
+function badgeEmojis(ids,max){ if(!ids||!ids.length)return ""; const es=BADGES.filter(b=>ids.includes(b.id)).map(b=>b.e); const m=max||8; return es.slice(-m).join("")+(es.length>m?"+"+(es.length-m):""); }
+function screenBadges(){
+  setHead("🎖️ Rozetler",user);
+  hud.innerHTML=`<button class="back" onclick="screenCourses()">‹ Kurslar</button>`;
+  badgeCheck(); const have=new Set(prof().bd||[]);
+  const cell=b=>{const on=have.has(b.id);return `<div style="background:#fff;border:1px solid var(--line);border-radius:13px;padding:12px 8px;text-align:center;${on?'box-shadow:0 0 0 2px rgba(184,134,11,.35)':'opacity:.55'}">
+    <div style="font-size:34px;${on?'':'filter:grayscale(1)'}">${b.e}</div>
+    <div style="font-weight:800;font-size:13px;color:var(--blue);margin-top:4px">${b.t}</div>
+    <div style="font-size:11.5px;color:var(--grey);margin-top:2px">${on?'✓ Kazanıldı':b.d}</div></div>`;};
+  app.innerHTML=`<div class="lbhead"><div class="big">🎖️</div><h2>Rozetlerim</h2><p>${have.size} / ${BADGES.length} rozet. Rozetler sıralamada adının yanında görünür.</p></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px">${BADGES.map(cell).join("")}</div>
+    <button class="btn secondary" onclick="screenCourses()">‹ Kurslara dön</button>`;
+  window.scrollTo(0,0);
+}
+
+/* =================== DÜELLO =================== */
+const DUEL_WIN=25, DUEL_LOSS=5, DUEL_DRAW=15, DUEL_FF=15, DUEL_DAILY=2, DUEL_TTL=3*86400e3, DUEL_Q=5, DUEL_ACT=14*86400e3;
+let __duels=[];
+function duelAll(remote){return Object.values((remote&&remote.__duels)||{}).filter(d=>d&&d.id&&d.a&&d.b).sort((x,y)=>(y.ta||0)-(x.ta||0));}
+function duelOpen(d){return d.sb==null&&!d.ff&&(Date.now()-(d.ta||0))<DUEL_TTL;}
+function duelSent(){const p=prof();return p.duelDay===todayStr()?(p.duelN||0):0;}
+async function duelPut(d){const url=backendURL();if(!url)return false;try{const r=await fetch(url+"/scores/__duels/"+d.id+".json",{method:"PUT",body:JSON.stringify(d)});return r.ok;}catch(e){return false;}}
+function duelAward(n,res){const p=prof();p.exam=p.exam||{};p.exam["duello"]=(p.exam["duello"]||0)+n;p.duel=p.duel||{w:0,l:0,d:0};p.duel[res]=(p.duel[res]||0)+1;save();}
+function duelOutcome(mine,theirs){return mine>theirs?["w",DUEL_WIN]:(mine<theirs?["l",DUEL_LOSS]:["d",DUEL_DRAW]);}
+function duelResText(res,pts){return (res==="w"?"🏆 Kazandın":(res==="l"?"Kaybettin":"🤝 Berabere"))+" · +"+pts+"p";}
+/* Bana ait sonuçlanmış/süresi dolmuş düelloların puanını işler; gösterilecek mesajları döndürür */
+async function duelSettle(remote){
+  const p=prof(), msgs=[]; p.duelAck=p.duelAck||{}; p.duelGo=p.duelGo||{}; p.duelPend=p.duelPend||{};
+  for(const d of duelAll(remote)){
+    if(p.duelAck[d.id])continue;
+    if(d.b===user&&d.sb==null&&!d.ff&&p.duelGo[d.id]){ /* yarıda bırakılmış ya da gönderilememiş */
+      d.sb=p.duelPend[d.id]||0; d.tb=Date.now(); d.cb=1;
+      if(await duelPut(d)){ const [res,pts]=duelOutcome(d.sb,d.sa); p.duelAck[d.id]=1; delete p.duelPend[d.id]; duelAward(pts,res); msgs.push({win:res==="w",t:`⚔️ <b>${d.a}</b> ile düello: ${d.sb} – ${d.sa} · ${duelResText(res,pts)}`}); }
+      continue;
+    }
+    if(d.a!==user||d.ca)continue;
+    if(d.sb!=null){ const [res,pts]=duelOutcome(d.sa,d.sb); d.ca=1;
+      if(await duelPut(d)){ p.duelAck[d.id]=1; duelAward(pts,res); msgs.push({win:res==="w",t:`⚔️ <b>${d.b}</b> düelloyu oynadı: ${d.sa} – ${d.sb} · ${duelResText(res,pts)}`}); } }
+    else if(!d.ff&&(Date.now()-(d.ta||0))>=DUEL_TTL){ d.ff=1; d.ca=1;
+      if(await duelPut(d)){ p.duelAck[d.id]=1; if(d.act){ duelAward(DUEL_FF,"w"); msgs.push({win:true,t:`⚔️ <b>${d.b}</b> 3 gün içinde cevap vermedi — hükmen kazandın · +${DUEL_FF}p`}); } else msgs.push({win:false,t:`⚔️ <b>${d.b}</b> cevap vermedi (uzun süredir oynamıyordu) — puan yok`}); } }
+  }
+  if(msgs.length){ save(); pushMine(); }
+  return msgs;
+}
+function duelIncoming(remote){const p=prof();const go=p.duelGo||{};return duelAll(remote).filter(d=>d.b===user&&duelOpen(d)&&!go[d.id]);}
+async function duelBanner(){
+  const slot=document.getElementById("duelSlot"); if(!slot||!user)return;
+  const remote=await fetchRemote(); if(!remote)return;
+  const msgs=await duelSettle(remote), inc=duelIncoming(remote); __duels=duelAll(remote);
+  const s2=document.getElementById("duelSlot"); if(!s2)return;
+  const box="border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px;color:#fff;";
+  s2.innerHTML=msgs.map(m=>`<div style="${box}background:linear-gradient(135deg,${m.win?'#b8860b,var(--gold)':'#475569,#64748b'})">${m.t}</div>`).join("")+
+    inc.map(d=>`<div style="${box}background:linear-gradient(135deg,#7f1d1d,#dc2626);cursor:pointer" onclick="duelAccept('${d.id}')">⚔️ <b>${d.a}</b> sana meydan okudu!<div style="font-size:12px;opacity:.92;margin-top:3px">Aynı ${DUEL_Q} soru · ${Math.max(1,Math.ceil((DUEL_TTL-(Date.now()-d.ta))/3600e3))} saat içinde oyna, yoksa hükmen kaybedersin · <b>Dokun ve oyna ▶</b></div></div>`).join("");
+  if(msgs.some(m=>m.win)){ try{sndWin();confetti();}catch(e){} }
+  const hd=document.getElementById("hudPts"); if(hd&&msgs.length)hd.textContent="🏅 "+totalScore(user)+"p";
+  const fresh=badgeCheck(); if(fresh.length)badgeToast(fresh);
+}
+function badgeToast(fresh){
+  const slot=document.getElementById("bdSlot"); if(!slot)return;
+  slot.innerHTML=`<div onclick="screenBadges()" style="cursor:pointer;background:linear-gradient(135deg,#4c1d95,#7c3aed);color:#fff;border-radius:14px;padding:12px 14px;margin:0 0 12px;text-align:center;font-size:14px">🎖️ <b>${fresh.length>1?fresh.length+' yeni rozet':'Yeni rozet'} kazandın!</b><div style="font-size:22px;margin:4px 0">${fresh.map(b=>b.e).join(" ")}</div><div style="font-size:12px;opacity:.92">${fresh.map(b=>b.t).join(" · ")}</div></div>`;
+  try{sndSection();}catch(e){}
+}
+async function screenDuel(msg){
+  try{ if(ex&&ex.timer)clearInterval(ex.timer); }catch(e){}
+  CC=null; setHead("⚔️ Düello",user);
+  hud.innerHTML=`<button class="back" onclick="screenCourses()">‹ Kurslar</button>`;
+  const head=`<div class="lbhead" style="background:linear-gradient(135deg,#7f1d1d,#dc2626)"><div class="big">⚔️</div><h2>Düello</h2><p>Bir arkadaşına meydan oku: ikiniz de <b>aynı ${DUEL_Q} soruyu</b> çözersiniz. Kazanan +${DUEL_WIN}, berabere +${DUEL_DRAW}, kaybeden +${DUEL_LOSS} puan. ${DUEL_TTL/86400e3} gün içinde cevap vermeyen hükmen kaybeder.</p></div>`;
+  app.innerHTML=head+`<p style="color:var(--grey)">Yükleniyor…</p>`;
+  const remote=await fetchRemote();
+  if(!remote){ app.innerHTML=head+`<div class="draft">Düello için internet bağlantısı gerekir.</div><button class="btn secondary" onclick="screenCourses()">‹ Kurslara dön</button>`; return; }
+  const msgs=await duelSettle(remote), all=duelAll(remote); __duels=all;
+  const inc=duelIncoming(remote), wait=all.filter(d=>d.a===user&&duelOpen(d));
+  const busy=new Set(); all.filter(duelOpen).forEach(d=>{ if(d.a===user)busy.add(d.b); if(d.b===user)busy.add(d.a); });
+  const seen={}; Object.keys(remote).forEach(k=>{const r=remote[k]; if(k.startsWith("__")||!r||!r.n||r.n===user)return; if(!seen[r.n]||(r.last||r.ts||0)>(seen[r.n].last||seen[r.n].ts||0))seen[r.n]=r;});
+  window.__opps=seen; const actv=r=>(Date.now()-(r.last||r.ts||0))<DUEL_ACT;
+  const opps=Object.values(seen).sort((a,b)=>(b.last||b.ts||0)-(a.last||a.ts||0));
+  const left=Math.max(0,DUEL_DAILY-duelSent());
+  const st=prof().duel||{w:0,l:0,d:0};
+  const incH=inc.length?`<div class="secttitle">📨 Sana gelen meydan okumalar</div>`+inc.map(d=>`<div class="lbrow" style="border-color:#dc2626"><div class="rk">⚔️</div><div class="av">${initials(d.a)}</div><div class="nm">${d.a}<small>skoru gizli · ${Math.max(1,Math.ceil((DUEL_TTL-(Date.now()-d.ta))/3600e3))} saat kaldı</small></div><button class="mini" style="background:#dc2626;color:#fff;padding:8px 12px;font-size:13px" onclick="duelAccept('${d.id}')">Oyna ▶</button></div>`).join(""):"";
+  const oppH=`<div class="secttitle">🎯 Meydan oku <span>(bugün ${left} hakkın kaldı)</span></div>`+(opps.length?opps.map(r=>{const b=busy.has(r.n);return `<div class="lbrow"><div class="av">${initials(r.n)}</div><div class="nm">${r.n} <span style="font-size:13px">${badgeEmojis(r.bd,4)}</span><small>${r.total||0}p · son oynama: ${fmtLast(r.last||r.ts)}${actv(r)?'':' · cevap vermezse hükmen puanı yok'}</small></div>${b?`<span style="font-size:12px;color:var(--grey)">bekliyor…</span>`:(left>0?`<button class="mini" style="padding:8px 12px;font-size:13px" onclick="duelStart('${encodeURIComponent(r.n)}')">⚔️ Meydan oku</button>`:``)}</div>`;}).join(""):`<div class="draft">Henüz başka oyuncu yok.</div>`);
+  const waitH=wait.length?`<div class="secttitle">⏳ Cevap bekleyenler</div>`+wait.map(d=>`<div class="lbrow"><div class="rk">⏳</div><div class="nm">${d.b}<small>senin skorun ${d.sa} · ${Math.max(1,Math.ceil((DUEL_TTL-(Date.now()-d.ta))/3600e3))} saat içinde oynamazsa hükmen kazanırsın</small></div></div>`).join(""):"";
+  const done=all.filter(d=>d.sb!=null||d.ff).slice(0,12);
+  const feedH=done.length?`<div class="secttitle">📜 Son düellolar</div>`+done.map(d=>{const aw=d.ff||d.sa>d.sb, bw=!d.ff&&d.sb>d.sa; return `<div class="lbrow ${(d.a===user||d.b===user)?'me':''}" style="font-size:14px"><div class="nm" style="text-align:right">${aw?'🏆 ':''}${d.a}</div><div class="sc" style="min-width:86px;text-align:center">${d.ff?('hükmen'):(d.sa+' – '+d.sb)}</div><div class="nm">${d.b}${bw?' 🏆':''}</div></div>`;}).join(""):"";
+  const msgH=(msg?`<div class="conn on">${msg}</div>`:"")+msgs.map(m=>`<div class="conn ${m.win?'on':'off'}">${m.t}</div>`).join("");
+  app.innerHTML=head+msgH+`<div class="conn off" style="background:var(--info-bg);color:#0a3f5c">Karnen: <b>${st.w||0}</b> galibiyet · <b>${st.d||0}</b> beraberlik · <b>${st.l||0}</b> mağlubiyet · düello puanın <b>${(prof().exam||{}).duello||0}p</b></div>`+incH+oppH+waitH+feedH+
+    `<button class="btn secondary" onclick="screenDuel()">↻ Yenile</button><button class="btn secondary" onclick="screenCourses()">‹ Kurslara dön</button>`;
+  if(msgs.some(m=>m.win)){ try{sndWin();confetti();}catch(e){} }
+  window.scrollTo(0,0);
+}
+function duelPool(seed){return seededShuffle(allQuestions(),"duel|"+seed).slice(0,DUEL_Q);}
+function duelStart(enc){
+  const opp=decodeURIComponent(enc), p=prof();
+  if(duelSent()>=DUEL_DAILY){alert("Bugünkü meydan okuma hakkın doldu. Yarın yine gel!");return;}
+  if(!confirm(opp+" adlı oyuncuya meydan okunsun mu?\nÖnce sen "+DUEL_Q+" soruyu çözersin; skorun gizli kalır."))return;
+  p.duelDay=todayStr(); p.duelN=duelSent()+1; save();
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  CC={id:"duello",title:"⚔️ Düello: "+opp,levels:[]};
+  ex={secs:[{key:"d",title:opp+" ile düello",emoji:"⚔️",pool:duelPool(id)}],si:0,i:0,lives:LIVES,score:0,streak:0,timer:null,remain:Q_TIME,answered:false,late:false,mode:"duel",duel:{id:id,role:"a",opp:opp,act:(()=>{const r=(window.__opps||{})[opp];return (r&&(Date.now()-(r.last||r.ts||0))<DUEL_ACT)?1:0;})()}};
+  sectionIntro();
+}
+function duelAccept(id){
+  const d=(__duels||[]).find(x=>x.id===id); if(!d||!duelOpen(d)){alert("Bu düello artık açık değil.");return screenDuel();}
+  const p=prof(); p.duelGo=p.duelGo||{}; p.duelGo[id]=1; save();
+  CC={id:"duello",title:"⚔️ Düello: "+d.a,levels:[]};
+  ex={secs:[{key:"d",title:d.a+" ile düello",emoji:"⚔️",pool:duelPool(id)}],si:0,i:0,lives:LIVES,score:0,streak:0,timer:null,remain:Q_TIME,answered:false,late:false,mode:"duel",duel:{id:id,role:"b",opp:d.a,d:d}};
+  sectionIntro();
+}
+async function duelEnd(){
+  clearInterval(ex.timer); hud.innerHTML="";
+  const du=ex.duel, my=ex.score, p=prof(); p.duelAck=p.duelAck||{}; p.duelPend=p.duelPend||{};
+  app.innerHTML=`<div class="result"><div class="big">⚔️</div><h2>Gönderiliyor…</h2></div>`;
+  if(du.role==="a"){
+    const ok=await duelPut({id:du.id,a:user,b:du.opp,sa:my,ta:Date.now(),act:du.act?1:0});
+    if(!ok){ p.duelN=Math.max(0,(p.duelN||1)-1); save(); }
+    app.innerHTML=`<div class="result"><div class="big">⚔️</div><h2>${ok?'Meydan okuma gönderildi!':'Gönderilemedi'}</h2><div class="rs">${my} puan</div>
+      <p>${ok?('<b>'+du.opp+'</b> aynı soruları '+(DUEL_TTL/86400e3)+' gün içinde çözecek. Sonuç gelince puanın eklenir ve kurs ekranında görürsün.<br>Kazanan +'+DUEL_WIN+' · berabere +'+DUEL_DRAW+' · kaybeden +'+DUEL_LOSS+(du.act?(' · cevap gelmezse hükmen +'+DUEL_FF):'')):'İnternet bağlantını kontrol edip yeniden dene; hakkın geri verildi.'}</p>
+      <button class="btn green" onclick="screenDuel()">Düello ekranı</button><button class="btn secondary" onclick="screenCourses()">Kurslara dön</button></div>`;
+    try{sndSection();}catch(e){}
+  } else {
+    const d=Object.assign({},du.d,{sb:my,tb:Date.now(),cb:1});
+    p.duelPend[d.id]=my; save();
+    const ok=await duelPut(d);
+    const [res,pts]=duelOutcome(my,d.sa);
+    if(ok){ p.duelAck[d.id]=1; delete p.duelPend[d.id]; duelAward(pts,res); pushMine(); }
+    app.innerHTML=`<div class="result"><div class="big">${res==="w"?"🏆":(res==="d"?"🤝":"⚔️")}</div><div class="motive">${res==="w"?"Düelloyu kazandın!":(res==="d"?"Berabere!":"Bu sefer olmadı — rövanşı iste!")}</div>
+      <h2>Sen ${my} – ${d.sa} ${d.a}</h2><div class="rs">+${pts} puan</div>
+      <p>${ok?'Sonuç sıralamaya işlendi.':'Sonuç gönderilemedi; internet gelince kurs ekranını açtığında işlenecek.'}</p>
+      <button class="btn green" onclick="screenDuel()">Düello ekranı</button><button class="btn secondary" onclick="screenCourses()">Kurslara dön</button></div>`;
+    if(res==="w"){ try{sndWin();confetti();}catch(e){} } else { try{sndSection();}catch(e){} }
+  }
+  window.scrollTo(0,0);
 }
 
 /* =================== AYARLAR / MODAL =================== */
