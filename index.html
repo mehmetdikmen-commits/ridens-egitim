@@ -397,9 +397,9 @@ function screenCourses(){
   <div class="modecard" style="background:linear-gradient(135deg,#7f1d1d,#dc2626)" onclick="screenDuel()"><div class="me">⚔️</div><div><h3>Düello</h3><p>Arkadaşına meydan oku · aynı ${DUEL_Q} soru</p></div><div class="mb">${dlBadge}</div></div>
   <div class="modecard" style="background:linear-gradient(135deg,#7c2d12,#b45309)" onclick="startSurvival()"><div class="me">🔥</div><div><h3>Hayatta Kalma</h3><p>Tek can · süre gittikçe kısalır</p></div><div class="mb">${sBadge}</div></div>`;
   const duyuru2=store.seenAylik?``:`<div class="duyuru"><b>🆕 Ayın birincisi artık değişti!</b><br>🏆 <b>Aralık 2026’dan itibaren</b> ayın birincisi, o ay <b>en çok puan KAZANAN</b> kişi — herkes her ay sıfırdan yarışır.<br>🔁 <b>Tekrar puanı:</b> daha önce bitirdiğin bir kursu yeniden bitir, <b>+${REPLAY_PTS} puan</b> (her kurs için ayda 1 kez).<br><button class="btn" style="margin-top:8px" onclick="store.seenAylik=1;save();screenCourses()">Anladım 👍</button></div>`;
-  app.innerHTML=`<div id="wbSlot"></div><div id="duelSlot"></div><div id="bdSlot"></div>${duyuru3}${duyuru2}${duyuru}${modeCards}<button class="btn secondary" style="margin:0 0 12px" onclick="screenBadges()">🎖️ Rozetlerim (${nBd}/${BADGES.length})</button><p class="pp" style="color:var(--grey);font-size:14px;margin:0 0 14px">Bir kılavuz seç: dersleri oku, sonra teste gir.</p>${cards}
+  app.innerHTML=`<div id="wbSlot"></div><div id="duelSlot"></div><div id="bdSlot"></div>${pushCardHtml()}${duyuru3}${duyuru2}${duyuru}${modeCards}<button class="btn secondary" style="margin:0 0 12px" onclick="screenBadges()">🎖️ Rozetlerim (${nBd}/${BADGES.length})</button><p class="pp" style="color:var(--grey);font-size:14px;margin:0 0 14px">Bir kılavuz seç: dersleri oku, sonra teste gir.</p>${cards}
     <button class="btn secondary" onclick="screenLeaderboard()">🏅 Sıralamayı gör</button>`;
-  window.scrollTo(0,0); showWinnerBanner(); if(freshB.length)badgeToast(freshB); duelBanner();
+  window.scrollTo(0,0); showWinnerBanner(); if(freshB.length)badgeToast(freshB); duelBanner(); pushSync();
 }
 function openCourse(id){CC=COURSES.find(c=>c.id===id);screenMap();}
 
@@ -872,7 +872,7 @@ function mySummary(name){
   const courses={}; let total=0, comp=0;
   COURSES.forEach(c=>{ const s=exam[c.id]; if(s!=null){courses[c.id]={score:s}; total+=s; comp++;} });
   ["gunluk","seri","surpriz","tekrar","duello"].forEach(k=>{ if(exam[k]){ courses[k]={score:exam[k]}; total+=exam[k]; } });
-  const st=(p.stats||{}); return {n:name,ts:Date.now(),total,done:comp,courses,t:st.t||0,lt:st.lt||0,sc:st.s||0,last:st.last||0,err:p.err||{},tele:p.tele||null,rep:p.rep||null,bd:p.bd||null,dl:p.duel||null};
+  const st=(p.stats||{}); return {n:name,ts:Date.now(),total,done:comp,courses,t:st.t||0,lt:st.lt||0,sc:st.s||0,last:st.last||0,err:p.err||{},tele:p.tele||null,rep:p.rep||null,bd:p.bd||null,dl:p.duel||null,dy:(p.daily&&p.daily.last)||null,ds:(p.daily&&p.daily.streak)||0};
 }
 /* ---- Ay sonu (TR saatiyle gece yarısı) anlık görüntü ---- */
 const TR_OFF=3*3600e3, SNAP_FROM="2026-10", GAIN_FROM="2026-12", REPLAY_PTS=20;
@@ -1198,7 +1198,7 @@ async function duelSettle(remote){
     if(p.duelAck[d.id])continue;
     if(d.b===user&&d.sb==null&&!d.ff&&p.duelGo[d.id]){ /* yarıda bırakılmış ya da gönderilememiş */
       d.sb=p.duelPend[d.id]||0; d.tb=Date.now(); d.cb=1;
-      if(await duelPut(d)){ const [res,pts]=duelOutcome(d.sb,d.sa); p.duelAck[d.id]=1; delete p.duelPend[d.id]; duelAward(pts,res); msgs.push({win:res==="w",t:`⚔️ <b>${d.a}</b> ile düello: ${d.sb} – ${d.sa} · ${duelResText(res,pts)}`}); }
+      if(await duelPut(d)){ const [res,pts]=duelOutcome(d.sb,d.sa); p.duelAck[d.id]=1; delete p.duelPend[d.id]; duelAward(pts,res); pushPing({t:"duel",id:d.id}); msgs.push({win:res==="w",t:`⚔️ <b>${d.a}</b> ile düello: ${d.sb} – ${d.sa} · ${duelResText(res,pts)}`}); }
       continue;
     }
     if(d.a!==user||d.ca)continue;
@@ -1279,7 +1279,7 @@ async function duelEnd(){
   app.innerHTML=`<div class="result"><div class="big">⚔️</div><h2>Gönderiliyor…</h2></div>`;
   if(du.role==="a"){
     const ok=await duelPut({id:du.id,a:user,b:du.opp,sa:my,ta:Date.now(),act:du.act?1:0});
-    if(!ok){ p.duelN=Math.max(0,(p.duelN||1)-1); save(); }
+    if(!ok){ p.duelN=Math.max(0,(p.duelN||1)-1); save(); } else pushPing({t:"duel",id:du.id});
     app.innerHTML=`<div class="result"><div class="big">⚔️</div><h2>${ok?'Meydan okuma gönderildi!':'Gönderilemedi'}</h2><div class="rs">${my} puan</div>
       <p>${ok?('<b>'+du.opp+'</b> aynı soruları '+(DUEL_TTL/86400e3)+' gün içinde çözecek. Sonuç gelince puanın eklenir ve kurs ekranında görürsün.<br>Kazanan +'+DUEL_WIN+' · berabere +'+DUEL_DRAW+' · kaybeden +'+DUEL_LOSS+(du.act?(' · cevap gelmezse hükmen +'+DUEL_FF):'')):'İnternet bağlantını kontrol edip yeniden dene; hakkın geri verildi.'}</p>
       <button class="btn green" onclick="screenDuel()">Düello ekranı</button><button class="btn secondary" onclick="screenCourses()">Kurslara dön</button></div>`;
@@ -1289,7 +1289,7 @@ async function duelEnd(){
     p.duelPend[d.id]=my; save();
     const ok=await duelPut(d);
     const [res,pts]=duelOutcome(my,d.sa);
-    if(ok){ p.duelAck[d.id]=1; delete p.duelPend[d.id]; duelAward(pts,res); pushMine(); }
+    if(ok){ p.duelAck[d.id]=1; delete p.duelPend[d.id]; duelAward(pts,res); pushMine(); pushPing({t:"duel",id:d.id}); }
     app.innerHTML=`<div class="result"><div class="big">${res==="w"?"🏆":(res==="d"?"🤝":"⚔️")}</div><div class="motive">${res==="w"?"Düelloyu kazandın!":(res==="d"?"Berabere!":"Bu sefer olmadı — rövanşı iste!")}</div>
       <h2>Sen ${my} – ${d.sa} ${d.a}</h2><div class="rs">+${pts} puan</div>
       <p>${ok?'Sonuç sıralamaya işlendi.':'Sonuç gönderilemedi; internet gelince kurs ekranını açtığında işlenecek.'}</p>
@@ -1297,6 +1297,53 @@ async function duelEnd(){
     if(res==="w"){ try{sndWin();confetti();}catch(e){} } else { try{sndSection();}catch(e){} }
   }
   window.scrollTo(0,0);
+}
+
+/* =================== BİLDİRİMLER (web push) =================== */
+const PUSH_KEY="BER8J22q6HUSRsuN_nIMTs2zUzDuVF9zexMh-kestnnvgrRFAHuUJsmkOEni0KY1SgJ00UPJFsZhvZ1Q0AYvDZM", PUSH_API="https://ridens-egitim-bildirim.netlify.app/.netlify/functions/notify";
+function pushSupported(){return ("serviceWorker" in navigator)&&("PushManager" in window)&&("Notification" in window);}
+function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);}
+function isStandalone(){return !!((window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true);}
+function b64u(s){const p="=".repeat((4-s.length%4)%4);const b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(b,c=>c.charCodeAt(0));}
+function pushHash(ep){let h=0;for(const ch of ep)h=(h*31+ch.charCodeAt(0))>>>0;return "h"+h.toString(36)+ep.length.toString(36);}
+function pushPing(o){try{fetch(PUSH_API,{method:"POST",mode:"no-cors",body:JSON.stringify(o)}).catch(()=>{});}catch(e){}}
+async function pushReg(){try{return await navigator.serviceWorker.register("sw.js");}catch(e){return null;}}
+async function pushSub(reg){let sub=await reg.pushManager.getSubscription(); if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(PUSH_KEY)}); return sub;}
+/* Aboneliği bu cihazdaki oyuncuya bağlar; cihazda oyuncu değiştiyse eskisinden kaldırır */
+async function pushSave(sub){
+  const url=backendURL(); if(!url||!user||!sub)return false; const h=pushHash(sub.endpoint);
+  if(store.pushUser&&store.pushUser!==user&&store.pushH){ try{await fetch(url+"/scores/__push/"+safeKey(store.pushUser)+"/"+store.pushH+".json",{method:"DELETE"});}catch(e){} }
+  try{ const r=await fetch(url+"/scores/__push/"+safeKey(user)+"/"+h+".json",{method:"PUT",body:JSON.stringify({n:user,sub:sub.toJSON(),ts:Date.now()})}); if(!r.ok)return false; }catch(e){return false;}
+  store.pushUser=user; store.pushH=h; store.pushT=Date.now(); save(); return h;
+}
+async function pushEnable(){
+  if(!pushSupported()){alert("Bu cihaz ya da tarayıcı bildirimi desteklemiyor.");return;}
+  let perm=Notification.permission;
+  try{ if(perm!=="granted")perm=await Notification.requestPermission(); }catch(e){}
+  if(perm!=="granted"){alert("Bildirim izni verilmedi. Fikrini değiştirirsen telefonun Ayarlar > Bildirimler bölümünden Ridens Eğitim için izni açabilirsin.");return screenCourses();}
+  try{
+    const reg=await pushReg(); if(!reg)throw new Error("sw"); await navigator.serviceWorker.ready;
+    const h=await pushSave(await pushSub(reg)); if(!h)throw new Error("save");
+    pushPing({t:"test",u:user,h:h});
+    alert("Bildirimler açıldı ✓\nBirazdan bir deneme bildirimi gelecek.");
+  }catch(e){ alert("Bildirim açılamadı. İnternet bağlantını kontrol edip yeniden dene."); }
+  screenCourses();
+}
+async function pushSync(){
+  if(!pushSupported()||Notification.permission!=="granted"||!user)return;
+  try{ const reg=await pushReg(); if(!reg)return; await navigator.serviceWorker.ready; const sub=await pushSub(reg), h=pushHash(sub.endpoint);
+    if(store.pushUser!==user||store.pushH!==h||!store.pushT||Date.now()-store.pushT>7*86400e3) await pushSave(sub); }catch(e){}
+}
+function pushCardHtml(){
+  if(!user)return "";
+  const box="border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px;";
+  if(pushSupported()){
+    if(Notification.permission==="granted")return "";
+    if(Notification.permission==="denied")return `<div style="${box}background:var(--info-bg);color:#0a3f5c;font-size:12.5px">🔕 Bildirimler bu cihazda kapalı. Açmak için telefonun Ayarlar > Bildirimler bölümünden Ridens Eğitim’e izin ver.</div>`;
+    return `<div style="${box}background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff"><b style="font-size:15px">🔔 Bildirimleri aç</b><div style="font-size:12.5px;opacity:.95;margin:3px 0 8px">Sana meydan okunduğunda, düellon sonuçlandığında ve günün soruları hazır olduğunda telefonuna haber gelsin.</div><button class="btn" style="background:#fff;color:#1e3a8a;margin:0" onclick="pushEnable()">🔔 Bildirimleri aç</button></div>`;
+  }
+  if(isIOS()&&!isStandalone())return `<div style="${box}background:var(--info-bg);color:#0a3f5c;font-size:12.5px">🔔 Bildirim almak için uygulamayı ana ekrandaki <b>Ridens Eğitim</b> simgesinden aç.</div>`;
+  return "";
 }
 
 /* =================== AYARLAR / MODAL =================== */
